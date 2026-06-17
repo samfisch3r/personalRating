@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<data-extraction-rules>
+    <cloud-backup>
+        <!-- Backup all shared preferences -->
+        <include domain="sharedpref" path="." />
+        <!-- Backup all databases -->
+        <include domain="database" path="." />
+        <!-- NOTE: Images excluded (too large: 2MB each would hit 25MB quota).
+             Database backup preserves all ratings and data. Photos can be retaken. -->
+    </cloud-backup>
+    <device-transfer>
+        <include domain="sharedpref" path="." />
+        <include domain="database" path="." />
+        <!-- Images excluded from device transfer as well -->
+    </device-transfer>
+</data-extraction-rules>

@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<full-backup-content>
+    <!-- Backup the entire app data directory -->
+    <include domain="root" path="." />
+    <!-- Backup shared preferences -->
+    <include domain="sharedpref" path="." />
+    <!-- Backup the database -->
+    <include domain="database" path="." />
+    <!-- NOTE: Images are excluded as they are too large (2MB each)
+         and would quickly exceed the 25MB quota. Users can retake photos.
+         The database (which contains all ratings and data) is backed up. -->
+</full-backup-content>

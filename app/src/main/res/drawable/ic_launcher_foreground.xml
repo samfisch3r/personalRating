@@ -1,0 +1,38 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+
+    <!-- Top tip (Gold) -->
+    <path
+        android:fillColor="#FFD700"
+        android:pathData="M54,28L60.5,45.8L47.5,45.8Z" />
+
+    <!-- Top-right tip (Coral/Orange-Red) -->
+    <path
+        android:fillColor="#FF6B6B"
+        android:pathData="M60.5,45.8L80,45.8L64.8,57.4Z" />
+
+    <!-- Bottom-right tip (Softer Orange) -->
+    <path
+        android:fillColor="#FB8C00"
+        android:pathData="M64.8,57.4L71.3,75.2L54,63.6Z" />
+
+    <!-- Bottom-left tip (Teal/Cyan) -->
+    <path
+        android:fillColor="#00BCD4"
+        android:pathData="M54,63.6L36.7,75.2L43.2,57.4Z" />
+
+    <!-- Top-left tip (Lime Green) -->
+    <path
+        android:fillColor="#8BC34A"
+        android:pathData="M43.2,57.4L28,45.8L47.5,45.8Z" />
+
+    <!-- White center -->
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M54,45.8L60.5,45.8L64.8,57.4L54,63.6L43.2,57.4L47.5,45.8Z" />
+</vector>
+
