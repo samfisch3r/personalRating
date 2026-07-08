@@ -16,7 +16,7 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.viewmodel.compose.viewModel
-import coil.compose.AsyncImage
+import coil3.compose.AsyncImage
 import com.personalrating.android.data.entity.Drink
 import com.personalrating.android.ui.viewmodel.DrinkViewModel
 import java.text.SimpleDateFormat
@@ -260,8 +260,19 @@ fun DrinkListItem(
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
+                val drinkInfo = buildString {
+                    append(drink.drinkType)
+                    if (drink.whereFrom.isNotEmpty()) {
+                        append(" • ")
+                        append(drink.whereFrom)
+                    }
+                    if (drink.country.isNotEmpty()) {
+                        append(" • ")
+                        append(drink.country)
+                    }
+                }
                 Text(
-                    text = "${drink.drinkType} • ${drink.country}",
+                    text = drinkInfo,
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     maxLines = 1,

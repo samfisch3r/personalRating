@@ -1,5 +1,5 @@
 [versions]
-agp = "9.0.1"
+agp = "9.2.1"
 coreKtx = "1.15.0"
 junit = "4.13.2"
 junitVersion = "1.2.1"
@@ -8,11 +8,11 @@ appcompat = "1.7.0"
 material = "1.12.0"
 composeBom = "2024.12.01"
 lifecycleVersion = "2.8.7"
-roomVersion = "2.6.1"
+roomVersion = "2.8.4"
 navigationVersion = "2.8.5"
 coilVersion = "3.0.4"
-# KSP version 2.3.2 matches Kotlin 2.3.x environment from AGP 9
-ksp = "2.3.2"
+# KSP version 2.3.9 matches Kotlin 2.3.x environment from AGP 9
+ksp = "2.3.9"
 # Compose Compiler plugin version (align with built-in Kotlin 2.3.10)
 kotlin = "2.3.10"
 osmdroid = "6.1.20"

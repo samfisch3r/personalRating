@@ -19,7 +19,7 @@ import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.unit.dp
 import androidx.core.net.toUri
 import androidx.lifecycle.viewmodel.compose.viewModel
-import coil.compose.AsyncImage
+import coil3.compose.AsyncImage
 import com.personalrating.android.data.entity.RestaurantRating
 import com.personalrating.android.ui.viewmodel.RestaurantViewModel
 import java.text.SimpleDateFormat

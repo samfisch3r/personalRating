@@ -18,6 +18,6 @@ interface DrinkDao {
     @Delete
     suspend fun deleteDrink(drink: Drink)
 
-    @Query("SELECT * FROM drinks WHERE LOWER(title) LIKE '%' || LOWER(:query) || '%' OR LOWER(country) LIKE '%' || LOWER(:query) || '%' ORDER BY date DESC")
+    @Query("SELECT * FROM drinks WHERE LOWER(title) LIKE '%' || LOWER(:query) || '%' OR LOWER(country) LIKE '%' || LOWER(:query) || '%' OR LOWER(whereFrom) LIKE '%' || LOWER(:query) || '%' ORDER BY date DESC")
     fun searchDrinks(query: String): Flow<List<Drink>>
 }
