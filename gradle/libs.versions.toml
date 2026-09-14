@@ -1,22 +1,21 @@
 [versions]
-agp = "9.2.1"
-coreKtx = "1.15.0"
+agp = "9.4.0"
+coreKtx = "1.19.0"
 junit = "4.13.2"
-junitVersion = "1.2.1"
-espressoCore = "3.6.1"
-appcompat = "1.7.0"
-material = "1.12.0"
-composeBom = "2024.12.01"
-lifecycleVersion = "2.8.7"
-roomVersion = "2.8.4"
-navigationVersion = "2.8.5"
-coilVersion = "3.0.4"
-# KSP version 2.3.9 matches Kotlin 2.3.x environment from AGP 9
-ksp = "2.3.9"
-# Compose Compiler plugin version (align with built-in Kotlin 2.3.10)
-kotlin = "2.3.10"
+junitVersion = "1.3.0"
+espressoCore = "3.7.0"
+appcompat = "1.8.0"
+material = "1.14.0"
+composeBom = "2026.09.00"
+lifecycleVersion = "2.11.0"
+roomVersion = "2.8.5"
+navigationVersion = "2.10.1"
+coilVersion = "3.6.2"
+ksp = "2.3.12"
+kotlin = "2.4.20"
 osmdroid = "6.1.20"
-activityCompose = "1.9.3"
+activityCompose = "1.13.0"
+playServicesLocation = "21.4.0"
 
 [libraries]
 androidx-core-ktx = { group = "androidx.core", name = "core-ktx", version.ref = "coreKtx" }
@@ -53,7 +52,7 @@ androidx-navigation-compose = { group = "androidx.navigation", name = "navigatio
 coil-compose = { group = "io.coil-kt.coil3", name = "coil-compose", version.ref = "coilVersion" }
 
 # Google Play Services for location
-play-services-location = { group = "com.google.android.gms", name = "play-services-location", version = "21.3.0" }
+play-services-location = { group = "com.google.android.gms", name = "play-services-location", version.ref = "playServicesLocation" }
 
 # OpenStreetMap (no API key required)
 osmdroid = { group = "org.osmdroid", name = "osmdroid-android", version.ref = "osmdroid" }
