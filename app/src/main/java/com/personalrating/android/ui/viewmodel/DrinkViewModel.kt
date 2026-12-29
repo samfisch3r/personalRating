@@ -7,6 +7,7 @@ import com.personalrating.android.data.database.AppDatabase
 import com.personalrating.android.data.entity.Drink
 import com.personalrating.android.data.repository.DrinkRepository
 import com.personalrating.android.util.ImageHelper
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -23,6 +24,9 @@ class DrinkViewModel(application: Application) : AndroidViewModel(application) {
     private val _selectedDrink = MutableStateFlow<Drink?>(null)
     val selectedDrink: StateFlow<Drink?> = _selectedDrink.asStateFlow()
 
+    private var loadedDrinkId: Long? = null
+    private var loadDrinkJob: Job? = null
+
     init {
         val database = AppDatabase.getDatabase(application)
         repository = DrinkRepository(database.drinkDao())
@@ -31,12 +35,16 @@ class DrinkViewModel(application: Application) : AndroidViewModel(application) {
             .stateIn(
                 scope = viewModelScope,
                 started = SharingStarted.WhileSubscribed(5000),
-                initialValue = emptyList()
+                initialValue = emptyList(),
             )
     }
 
     fun loadDrink(drinkId: Long) {
-        viewModelScope.launch {
+        if (loadedDrinkId == drinkId && loadDrinkJob?.isActive == true) return
+        loadDrinkJob?.cancel()
+        loadedDrinkId = drinkId
+        _selectedDrink.value = null
+        loadDrinkJob = viewModelScope.launch {
             repository.getDrink(drinkId).collect { _selectedDrink.value = it }
         }
     }
@@ -48,18 +56,23 @@ class DrinkViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    fun updateDrink(drink: Drink, onSuccess: () -> Unit = {}) {
+    fun updateDrink(
+        drink: Drink,
+        removedImageUri: String? = null,
+        onSuccess: () -> Unit = {},
+    ) {
         viewModelScope.launch {
-            repository.insertDrink(drink)
+            repository.updateDrink(drink)
+            ImageHelper.deleteImageFromInternalStorage(getApplication(), removedImageUri)
             onSuccess()
         }
     }
 
-    fun deleteDrink(drink: Drink) {
+    fun deleteDrink(drink: Drink, onSuccess: () -> Unit = {}) {
         viewModelScope.launch {
-            // Delete associated image from internal storage
             ImageHelper.deleteImageFromInternalStorage(getApplication(), drink.pictureUri)
             repository.deleteDrink(drink)
+            onSuccess()
         }
     }
 }

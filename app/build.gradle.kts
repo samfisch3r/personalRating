@@ -8,12 +8,16 @@ plugins {
 
 android {
     namespace = "com.personalrating.android"
-    compileSdk = 35
+    compileSdk {
+        version = release(37) {
+            minorApiLevel = 1
+        }
+    }
 
     defaultConfig {
         applicationId = "com.personalrating.android"
         minSdk = 33
-        targetSdk = 35
+        targetSdk = 37
         versionCode = 1
         versionName = "1.0"
 
@@ -26,7 +30,7 @@ android {
             isShrinkResources = true
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),
-                "proguard-rules.pro"
+                "proguard-rules.pro",
             )
         }
     }
@@ -37,16 +41,6 @@ android {
     buildFeatures {
         compose = true
     }
-    sourceSets {
-        getByName("debug") {
-            java.directories.add("build/generated/ksp/debug/kotlin")
-            java.directories.add("build/generated/ksp/debug/java")
-        }
-        getByName("release") {
-            java.directories.add("build/generated/ksp/release/kotlin")
-            java.directories.add("build/generated/ksp/release/java")
-        }
-    }
 }
 
 kotlin {
@@ -55,10 +49,12 @@ kotlin {
     }
 }
 
+ksp {
+    arg("room.schemaLocation", "$projectDir/schemas")
+}
+
 dependencies {
     implementation(libs.androidx.core.ktx)
-    implementation(libs.androidx.appcompat)
-    implementation(libs.material)
 
     // Compose
     implementation(platform(libs.androidx.compose.bom))
@@ -93,6 +89,7 @@ dependencies {
     implementation(libs.osmdroid)
 
     testImplementation(libs.junit)
+    testImplementation(libs.kotlinx.coroutines.test)
     androidTestImplementation(libs.androidx.junit)
     androidTestImplementation(libs.androidx.espresso.core)
 }

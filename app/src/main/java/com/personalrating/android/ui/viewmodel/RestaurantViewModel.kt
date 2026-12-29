@@ -9,6 +9,7 @@ import com.personalrating.android.data.entity.RestaurantRating
 import com.personalrating.android.data.model.RestaurantWithRatings
 import com.personalrating.android.data.repository.RestaurantRepository
 import com.personalrating.android.util.ImageHelper
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -28,6 +29,12 @@ class RestaurantViewModel(application: Application) : AndroidViewModel(applicati
     private val _selectedRating = MutableStateFlow<RestaurantRating?>(null)
     val selectedRating: StateFlow<RestaurantRating?> = _selectedRating.asStateFlow()
 
+    private var loadedRestaurantId: Long? = null
+    private var loadRestaurantJob: Job? = null
+
+    private var loadedRatingKey: Pair<Long, Long>? = null
+    private var loadRatingJob: Job? = null
+
     init {
         val database = AppDatabase.getDatabase(application)
         repository = RestaurantRepository(database.restaurantDao())
@@ -36,19 +43,28 @@ class RestaurantViewModel(application: Application) : AndroidViewModel(applicati
             .stateIn(
                 scope = viewModelScope,
                 started = SharingStarted.WhileSubscribed(5000),
-                initialValue = emptyList()
+                initialValue = emptyList(),
             )
     }
 
     fun loadRestaurant(restaurantId: Long) {
-        viewModelScope.launch {
+        if (loadedRestaurantId == restaurantId && loadRestaurantJob?.isActive == true) return
+        loadRestaurantJob?.cancel()
+        loadedRestaurantId = restaurantId
+        _selectedRestaurant.value = null
+        loadRestaurantJob = viewModelScope.launch {
             repository.getRestaurantWithRatings(restaurantId)
                 .collect { _selectedRestaurant.value = it }
         }
     }
 
     fun loadRating(restaurantId: Long, ratingId: Long) {
-        viewModelScope.launch {
+        val key = restaurantId to ratingId
+        if (loadedRatingKey == key && loadRatingJob?.isActive == true) return
+        loadRatingJob?.cancel()
+        loadedRatingKey = key
+        _selectedRating.value = null
+        loadRatingJob = viewModelScope.launch {
             repository.getRestaurantWithRatings(restaurantId)
                 .collect { restaurantWithRatings ->
                     _selectedRating.value = restaurantWithRatings?.ratings?.find { it.id == ratingId }
@@ -56,16 +72,29 @@ class RestaurantViewModel(application: Application) : AndroidViewModel(applicati
         }
     }
 
-    fun insertRestaurant(restaurant: Restaurant, onSuccess: (Long) -> Unit) {
+    fun insertRestaurantWithRating(
+        restaurant: Restaurant,
+        pictureUri: String?,
+        comment: String,
+        rating: Float,
+        onSuccess: () -> Unit = {},
+    ) {
         viewModelScope.launch {
-            val id = repository.insertRestaurant(restaurant)
-            onSuccess(id)
+            val restaurantId = repository.insertRestaurant(restaurant)
+            val initialRating = RestaurantRating(
+                restaurantId = restaurantId,
+                pictureUri = pictureUri,
+                comment = comment,
+                rating = rating,
+            )
+            repository.insertRating(initialRating)
+            onSuccess()
         }
     }
 
     fun updateRestaurant(restaurant: Restaurant, onSuccess: () -> Unit = {}) {
         viewModelScope.launch {
-            repository.insertRestaurant(restaurant)
+            repository.updateRestaurant(restaurant)
             onSuccess()
         }
     }
@@ -77,28 +106,34 @@ class RestaurantViewModel(application: Application) : AndroidViewModel(applicati
         }
     }
 
-    fun updateRating(rating: RestaurantRating, onSuccess: () -> Unit = {}) {
+    fun updateRating(
+        rating: RestaurantRating,
+        removedImageUri: String? = null,
+        onSuccess: () -> Unit = {},
+    ) {
         viewModelScope.launch {
-            repository.insertRating(rating)
+            repository.updateRating(rating)
+            ImageHelper.deleteImageFromInternalStorage(getApplication(), removedImageUri)
             onSuccess()
         }
     }
 
-    fun deleteRestaurant(restaurant: Restaurant) {
+    fun deleteRestaurant(restaurant: Restaurant, onSuccess: () -> Unit = {}) {
         viewModelScope.launch {
-            // Delete all associated rating images
-            _selectedRestaurant.value?.ratings?.forEach { rating ->
+            val ratings = repository.getRatingsForRestaurant(restaurant.id)
+            ratings.forEach { rating ->
                 ImageHelper.deleteImageFromInternalStorage(getApplication(), rating.pictureUri)
             }
             repository.deleteRestaurant(restaurant)
+            onSuccess()
         }
     }
 
-    fun deleteRating(rating: RestaurantRating) {
+    fun deleteRating(rating: RestaurantRating, onSuccess: () -> Unit = {}) {
         viewModelScope.launch {
-            // Delete associated image from internal storage
             ImageHelper.deleteImageFromInternalStorage(getApplication(), rating.pictureUri)
             repository.deleteRating(rating)
+            onSuccess()
         }
     }
 }

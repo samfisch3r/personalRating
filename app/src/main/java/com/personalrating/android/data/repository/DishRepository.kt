@@ -12,7 +12,7 @@ class DishRepository(private val dishDao: DishDao) {
 
     suspend fun insertDish(dish: Dish): Long = dishDao.insertDish(dish)
 
-    suspend fun deleteDish(dish: Dish) = dishDao.deleteDish(dish)
+    suspend fun updateDish(dish: Dish) = dishDao.updateDish(dish)
 
-    fun searchDishes(query: String): Flow<List<Dish>> = dishDao.searchDishes(query)
+    suspend fun deleteDish(dish: Dish) = dishDao.deleteDish(dish)
 }

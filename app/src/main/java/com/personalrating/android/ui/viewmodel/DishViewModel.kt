@@ -7,6 +7,7 @@ import com.personalrating.android.data.database.AppDatabase
 import com.personalrating.android.data.entity.Dish
 import com.personalrating.android.data.repository.DishRepository
 import com.personalrating.android.util.ImageHelper
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -23,6 +24,9 @@ class DishViewModel(application: Application) : AndroidViewModel(application) {
     private val _selectedDish = MutableStateFlow<Dish?>(null)
     val selectedDish: StateFlow<Dish?> = _selectedDish.asStateFlow()
 
+    private var loadedDishId: Long? = null
+    private var loadDishJob: Job? = null
+
     init {
         val database = AppDatabase.getDatabase(application)
         repository = DishRepository(database.dishDao())
@@ -31,12 +35,16 @@ class DishViewModel(application: Application) : AndroidViewModel(application) {
             .stateIn(
                 scope = viewModelScope,
                 started = SharingStarted.WhileSubscribed(5000),
-                initialValue = emptyList()
+                initialValue = emptyList(),
             )
     }
 
     fun loadDish(dishId: Long) {
-        viewModelScope.launch {
+        if (loadedDishId == dishId && loadDishJob?.isActive == true) return
+        loadDishJob?.cancel()
+        loadedDishId = dishId
+        _selectedDish.value = null
+        loadDishJob = viewModelScope.launch {
             repository.getDish(dishId).collect { _selectedDish.value = it }
         }
     }
@@ -48,18 +56,23 @@ class DishViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    fun updateDish(dish: Dish, onSuccess: () -> Unit = {}) {
+    fun updateDish(
+        dish: Dish,
+        removedImageUris: Collection<String> = emptyList(),
+        onSuccess: () -> Unit = {},
+    ) {
         viewModelScope.launch {
-            repository.insertDish(dish)
+            repository.updateDish(dish)
+            ImageHelper.deleteImageUrisFromInternalStorage(getApplication(), removedImageUris)
             onSuccess()
         }
     }
 
-    fun deleteDish(dish: Dish) {
+    fun deleteDish(dish: Dish, onSuccess: () -> Unit = {}) {
         viewModelScope.launch {
-            // Delete associated images from internal storage
             ImageHelper.deleteImagesFromInternalStorage(getApplication(), dish.pictureUris)
             repository.deleteDish(dish)
+            onSuccess()
         }
     }
 }

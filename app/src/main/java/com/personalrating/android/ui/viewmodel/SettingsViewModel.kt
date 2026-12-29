@@ -1,7 +1,7 @@
 package com.personalrating.android.ui.viewmodel
 
 import android.app.Application
-import android.content.Context
+import android.net.Uri
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.personalrating.android.util.BackupManager
@@ -11,70 +11,71 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 
 /**
- * ViewModel for managing backup and restore operations.
+ * ViewModel for managing storage stats and local JSON backup export/import.
  */
 class SettingsViewModel(application: Application) : AndroidViewModel(application) {
 
-    private val context: Context = application.applicationContext
+    private val _storageInfo = MutableStateFlow(BackupManager.StorageInfo(0L, 0, 0L, 0L))
+    val storageInfo: StateFlow<BackupManager.StorageInfo> = _storageInfo.asStateFlow()
 
-    private val _backupInfo = MutableStateFlow(BackupManager.BackupInfo(0, 0, 0, 0, 0, false))
-    val backupInfo: StateFlow<BackupManager.BackupInfo> = _backupInfo.asStateFlow()
+    private val _lastExportTime = MutableStateFlow("Never")
+    val lastExportTime: StateFlow<String> = _lastExportTime.asStateFlow()
 
-    private val _lastBackupTime = MutableStateFlow("Never")
-    val lastBackupTime: StateFlow<String> = _lastBackupTime.asStateFlow()
+    private val _statusMessage = MutableStateFlow<String?>(null)
+    val statusMessage: StateFlow<String?> = _statusMessage.asStateFlow()
 
-    private val _backupStatus = MutableStateFlow("No backup requested yet")
-    val backupStatus: StateFlow<String> = _backupStatus.asStateFlow()
-
-    private val _isRestoring = MutableStateFlow(false)
-    val isRestoring: StateFlow<Boolean> = _isRestoring.asStateFlow()
+    private val _isBusy = MutableStateFlow(false)
+    val isBusy: StateFlow<Boolean> = _isBusy.asStateFlow()
 
     init {
-        loadBackupInfo()
+        refreshStorageInfo()
     }
 
-    /**
-     * Load current backup information.
-     */
-    fun loadBackupInfo() {
+    fun refreshStorageInfo() {
         viewModelScope.launch {
-            _backupInfo.value = BackupManager.getBackupInfo(context)
-            _lastBackupTime.value = BackupManager.getLastBackupTime(context)
-            _backupStatus.value = BackupManager.getBackupStatus(context)
+            val app = getApplication<Application>()
+            _storageInfo.value = BackupManager.getStorageInfo(app)
+            _lastExportTime.value = BackupManager.getLastExportTime(app)
         }
     }
 
-    /**
-     * Request a backup to be performed.
-     */
-    fun requestBackup() {
+    fun exportBackup(destinationUri: Uri) {
         viewModelScope.launch {
-            BackupManager.requestBackup(context)
-            loadBackupInfo()
-        }
-    }
-
-    /**
-     * Trigger a manual restore from backup.
-     * In a real app, this would connect to Google's backup service.
-     */
-    fun requestRestore() {
-        viewModelScope.launch {
-            _isRestoring.value = true
+            _isBusy.value = true
+            _statusMessage.value = null
             try {
-                // In a production app, you would:
-                // 1. Check if backup is available
-                // 2. Download the backup
-                // 3. Restore the data to the database
-                // 4. Show appropriate messages to the user
-
-                // For now, we just show informational messages to guide the user
-                _backupStatus.value = "To restore: Sign in with Google Account during device setup or use ADB"
-
+                val result = BackupManager.exportToJson(getApplication(), destinationUri)
+                result.onSuccess { summary ->
+                    _statusMessage.value =
+                        "Exported ${summary.restaurantCount} restaurants (${summary.ratingCount} visits), " +
+                            "${summary.dishCount} dishes, and ${summary.drinkCount} drinks."
+                    refreshStorageInfo()
+                }.onFailure { error ->
+                    _statusMessage.value = "Export failed: ${error.localizedMessage ?: "Unknown error"}"
+                }
             } finally {
-                _isRestoring.value = false
+                _isBusy.value = false
+            }
+        }
+    }
+
+    fun importBackup(sourceUri: Uri) {
+        viewModelScope.launch {
+            _isBusy.value = true
+            _statusMessage.value = null
+            try {
+                val result = BackupManager.importFromJson(getApplication(), sourceUri)
+                result.onSuccess { summary ->
+                    _statusMessage.value =
+                        "Imported ${summary.restaurantCount} restaurants (${summary.ratingCount} visits), " +
+                            "${summary.dishCount} dishes, and ${summary.drinkCount} drinks."
+                    refreshStorageInfo()
+                }.onFailure { error ->
+                    _statusMessage.value = "Import failed: ${error.localizedMessage ?: "Invalid backup file"}"
+                }
+            } finally {
+                _isBusy.value = false
             }
         }
     }
 }
-

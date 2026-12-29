@@ -1,45 +1,93 @@
 package com.personalrating.android.ui.screen
 
-import android.net.Uri
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.AddAPhoto
-import androidx.compose.material3.*
-import androidx.compose.runtime.*
+import androidx.compose.material3.Button
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Text
+import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.TopAppBarDefaults
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.viewmodel.compose.viewModel
 import coil3.compose.AsyncImage
 import com.personalrating.android.data.entity.RestaurantRating
+import com.personalrating.android.ui.components.RatingSlider
 import com.personalrating.android.ui.viewmodel.RestaurantViewModel
 import com.personalrating.android.util.ImageHelper
+import com.personalrating.android.util.ValidationUtils
+import kotlinx.coroutines.launch
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun AddRestaurantRatingScreen(
     restaurantId: Long,
     onNavigateBack: () -> Unit,
-    viewModel: RestaurantViewModel = viewModel()
+    viewModel: RestaurantViewModel = viewModel(),
 ) {
-    var comment by remember { mutableStateOf("") }
-    var rating by remember { mutableFloatStateOf(5f) }
-    var pictureUri by remember { mutableStateOf<Uri?>(null) }
+    var comment by rememberSaveable { mutableStateOf("") }
+    var rating by rememberSaveable { mutableFloatStateOf(5f) }
+    var pictureUri by rememberSaveable { mutableStateOf<String?>(null) }
 
     val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+
+    val commentValidation = ValidationUtils.validateComment(comment)
+    val isFormValid = commentValidation is ValidationUtils.ValidationResult.Success &&
+        ValidationUtils.isValidRating(rating)
+
+    fun cancelAndCleanup() {
+        val unsavedUri = pictureUri
+        if (unsavedUri != null) {
+            scope.launch {
+                ImageHelper.deleteImageFromInternalStorage(context, unsavedUri)
+                onNavigateBack()
+            }
+        } else {
+            onNavigateBack()
+        }
+    }
+
+    BackHandler(onBack = ::cancelAndCleanup)
 
     val imagePickerLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.GetContent()
-    ) { uri: Uri? ->
-        uri?.let {
-            // Copy image to internal storage
-            val copiedUri = ImageHelper.copyImageToInternalStorage(context, it)
-            pictureUri = copiedUri
+        contract = ActivityResultContracts.PickVisualMedia(),
+    ) { uri ->
+        uri?.let { picked ->
+            scope.launch {
+                val previous = pictureUri
+                val copied = ImageHelper.copyImageToInternalStorage(context, picked)
+                if (copied != null) {
+                    pictureUri = copied.toString()
+                    ImageHelper.deleteImageFromInternalStorage(context, previous)
+                }
+            }
         }
     }
 
@@ -48,16 +96,16 @@ fun AddRestaurantRatingScreen(
             TopAppBar(
                 title = { Text("Add Visit Rating") },
                 navigationIcon = {
-                    IconButton(onClick = onNavigateBack) {
+                    IconButton(onClick = ::cancelAndCleanup) {
                         Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back")
                     }
                 },
                 colors = TopAppBarDefaults.topAppBarColors(
                     containerColor = MaterialTheme.colorScheme.primaryContainer,
-                    titleContentColor = MaterialTheme.colorScheme.onPrimaryContainer
-                )
+                    titleContentColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                ),
             )
-        }
+        },
     ) { paddingValues ->
         Column(
             modifier = Modifier
@@ -65,38 +113,45 @@ fun AddRestaurantRatingScreen(
                 .padding(paddingValues)
                 .padding(16.dp)
                 .verticalScroll(rememberScrollState()),
-            verticalArrangement = Arrangement.spacedBy(16.dp)
+            verticalArrangement = Arrangement.spacedBy(16.dp),
         ) {
             OutlinedTextField(
                 value = comment,
                 onValueChange = { comment = it },
                 label = { Text("Comment") },
                 placeholder = { Text("Optional - describe this visit") },
+                isError = commentValidation is ValidationUtils.ValidationResult.Error,
+                supportingText = if (commentValidation is ValidationUtils.ValidationResult.Error) {
+                    { Text(commentValidation.message) }
+                } else {
+                    null
+                },
                 modifier = Modifier.fillMaxWidth(),
                 minLines = 3,
-                maxLines = 5
+                maxLines = 5,
             )
 
             Text(
                 text = "Rating: ${rating.toInt()}/10",
-                style = MaterialTheme.typography.bodyLarge
+                style = MaterialTheme.typography.bodyLarge,
             )
 
-            Slider(
-                value = rating,
-                onValueChange = { rating = it },
-                valueRange = 1f..10f,
-                steps = 8,
-                modifier = Modifier.fillMaxWidth()
+            RatingSlider(
+                rating = rating,
+                onRatingChange = { rating = it },
             )
 
             Button(
-                onClick = { imagePickerLauncher.launch("image/*") },
-                modifier = Modifier.fillMaxWidth()
+                onClick = {
+                    imagePickerLauncher.launch(
+                        PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly),
+                    )
+                },
+                modifier = Modifier.fillMaxWidth(),
             ) {
                 Icon(Icons.Default.AddAPhoto, "Add Photo")
                 Spacer(modifier = Modifier.width(8.dp))
-                Text("Add Photo (Optional)")
+                Text(if (pictureUri == null) "Add Photo (Optional)" else "Change Photo")
             }
 
             pictureUri?.let { uri ->
@@ -105,23 +160,26 @@ fun AddRestaurantRatingScreen(
                     contentDescription = "Rating Photo",
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(200.dp)
+                        .height(200.dp),
                 )
             }
 
             Button(
                 onClick = {
-                    val restaurantRating = RestaurantRating(
-                        restaurantId = restaurantId,
-                        pictureUri = pictureUri?.toString(),
-                        comment = comment,
-                        rating = rating
-                    )
-                    viewModel.insertRating(restaurantRating) {
-                        onNavigateBack()
+                    if (isFormValid) {
+                        val restaurantRating = RestaurantRating(
+                            restaurantId = restaurantId,
+                            pictureUri = pictureUri,
+                            comment = comment.trim(),
+                            rating = rating,
+                        )
+                        viewModel.insertRating(restaurantRating) {
+                            onNavigateBack()
+                        }
                     }
                 },
-                modifier = Modifier.fillMaxWidth()
+                enabled = isFormValid,
+                modifier = Modifier.fillMaxWidth(),
             ) {
                 Text("Save")
             }

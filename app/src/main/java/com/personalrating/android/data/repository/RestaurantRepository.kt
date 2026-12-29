@@ -14,18 +14,24 @@ class RestaurantRepository(private val restaurantDao: RestaurantDao) {
     fun getRestaurantWithRatings(restaurantId: Long): Flow<RestaurantWithRatings?> =
         restaurantDao.getRestaurantWithRatings(restaurantId)
 
+    suspend fun getRatingsForRestaurant(restaurantId: Long): List<RestaurantRating> =
+        restaurantDao.getRatingsForRestaurant(restaurantId)
+
     suspend fun insertRestaurant(restaurant: Restaurant): Long =
         restaurantDao.insertRestaurant(restaurant)
 
+    suspend fun updateRestaurant(restaurant: Restaurant) =
+        restaurantDao.updateRestaurant(restaurant)
+
     suspend fun insertRating(rating: RestaurantRating): Long =
         restaurantDao.insertRating(rating)
+
+    suspend fun updateRating(rating: RestaurantRating) =
+        restaurantDao.updateRating(rating)
 
     suspend fun deleteRestaurant(restaurant: Restaurant) =
         restaurantDao.deleteRestaurant(restaurant)
 
     suspend fun deleteRating(rating: RestaurantRating) =
         restaurantDao.deleteRating(rating)
-
-    fun searchRestaurants(query: String): Flow<List<Restaurant>> =
-        restaurantDao.searchRestaurants(query)
 }

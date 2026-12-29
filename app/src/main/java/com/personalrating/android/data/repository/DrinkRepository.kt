@@ -12,7 +12,7 @@ class DrinkRepository(private val drinkDao: DrinkDao) {
 
     suspend fun insertDrink(drink: Drink): Long = drinkDao.insertDrink(drink)
 
-    suspend fun deleteDrink(drink: Drink) = drinkDao.deleteDrink(drink)
+    suspend fun updateDrink(drink: Drink) = drinkDao.updateDrink(drink)
 
-    fun searchDrinks(query: String): Flow<List<Drink>> = drinkDao.searchDrinks(query)
+    suspend fun deleteDrink(drink: Drink) = drinkDao.deleteDrink(drink)
 }

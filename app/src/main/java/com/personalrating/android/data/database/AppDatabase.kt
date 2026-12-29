@@ -17,10 +17,10 @@ import com.personalrating.android.data.entity.RestaurantRating
         Restaurant::class,
         RestaurantRating::class,
         Dish::class,
-        Drink::class
+        Drink::class,
     ],
     version = 3,
-    exportSchema = false
+    exportSchema = true,
 )
 abstract class AppDatabase : RoomDatabase() {
     abstract fun restaurantDao(): RestaurantDao
@@ -28,6 +28,8 @@ abstract class AppDatabase : RoomDatabase() {
     abstract fun drinkDao(): DrinkDao
 
     companion object {
+        const val DATABASE_NAME = "personal_rating_database"
+
         @Volatile
         private var INSTANCE: AppDatabase? = null
 
@@ -36,9 +38,11 @@ abstract class AppDatabase : RoomDatabase() {
                 val instance = Room.databaseBuilder(
                     context.applicationContext,
                     AppDatabase::class.java,
-                    "personal_rating_database"
+                    DATABASE_NAME,
                 )
-                    .fallbackToDestructiveMigration()
+                    // Only allow destructive fallback from legacy pre-v3 schemas;
+                    // future schema bumps (v4+) require explicit Room Migrations.
+                    .fallbackToDestructiveMigrationFrom(dropAllTables = true, 1, 2)
                     .build()
                 INSTANCE = instance
                 instance

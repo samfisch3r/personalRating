@@ -1,73 +1,140 @@
 package com.personalrating.android.ui.screen
 
-import android.net.Uri
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.filled.*
-import androidx.compose.material3.*
-import androidx.compose.runtime.*
+import androidx.compose.material.icons.filled.AddAPhoto
+import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.ExposedDropdownMenu
+import androidx.compose.material3.ExposedDropdownMenuAnchorType
+import androidx.compose.material3.ExposedDropdownMenuBox
+import androidx.compose.material3.ExposedDropdownMenuDefaults
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.TopAppBarDefaults
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import coil3.compose.AsyncImage
+import com.personalrating.android.ui.components.RatingSlider
 import com.personalrating.android.ui.viewmodel.DrinkViewModel
 import com.personalrating.android.util.ImageHelper
+import com.personalrating.android.util.ValidationUtils
+import kotlinx.coroutines.launch
 
-@OptIn(ExperimentalMaterial3Api::class)
+private val EditDrinkTypes = listOf("Wine", "Beer", "Cocktail")
+
 @Composable
 fun EditDrinkScreen(
     drinkId: Long,
     onNavigateBack: () -> Unit,
-    viewModel: DrinkViewModel = viewModel()
+    viewModel: DrinkViewModel = viewModel(),
 ) {
     LaunchedEffect(drinkId) {
         viewModel.loadDrink(drinkId)
     }
 
-    val selectedDrink by viewModel.selectedDrink.collectAsState()
+    val selectedDrink by viewModel.selectedDrink.collectAsStateWithLifecycle()
 
-    var title by remember { mutableStateOf("") }
-    var drinkType by remember { mutableStateOf("Beer") }
+    var isInitialized by rememberSaveable(drinkId) { mutableStateOf(false) }
+    var title by rememberSaveable(drinkId) { mutableStateOf("") }
+    var drinkType by rememberSaveable(drinkId) { mutableStateOf("Beer") }
     var expanded by remember { mutableStateOf(false) }
-    var comment by remember { mutableStateOf("") }
-    var country by remember { mutableStateOf("") }
-    var whereFrom by remember { mutableStateOf("") }
-    var rating by remember { mutableFloatStateOf(5f) }
-    var pictureUri by remember { mutableStateOf<Uri?>(null) }
+    var comment by rememberSaveable(drinkId) { mutableStateOf("") }
+    var country by rememberSaveable(drinkId) { mutableStateOf("") }
+    var whereFrom by rememberSaveable(drinkId) { mutableStateOf("") }
+    var rating by rememberSaveable(drinkId) { mutableFloatStateOf(5f) }
+    var originalPictureUri by rememberSaveable(drinkId) { mutableStateOf<String?>(null) }
+    var pictureUri by rememberSaveable(drinkId) { mutableStateOf<String?>(null) }
     var showDeleteDialog by remember { mutableStateOf(false) }
 
-    val drinkTypes = listOf("Wine", "Beer", "Cocktail")
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
 
     LaunchedEffect(selectedDrink) {
-        selectedDrink?.let { Drink ->
-            title = Drink.title
-            drinkType = Drink.drinkType
-            comment = Drink.comment
-            country = Drink.country
-            whereFrom = Drink.whereFrom
-            rating = Drink.rating
-            pictureUri = Drink.pictureUri?.let { Uri.parse(it) }
+        val drink = selectedDrink
+        if (!isInitialized && drink != null && drink.id == drinkId) {
+            title = drink.title
+            drinkType = drink.drinkType
+            comment = drink.comment
+            country = drink.country
+            whereFrom = drink.whereFrom
+            rating = drink.rating
+            originalPictureUri = drink.pictureUri
+            pictureUri = drink.pictureUri
+            isInitialized = true
         }
     }
 
-    val context = androidx.compose.ui.platform.LocalContext.current
+    val titleValidation = ValidationUtils.validateTitle(title)
+    val commentValidation = ValidationUtils.validateComment(comment)
+    val whereFromValidation = ValidationUtils.validateLocation(whereFrom)
+    val isFormValid = titleValidation is ValidationUtils.ValidationResult.Success &&
+        commentValidation is ValidationUtils.ValidationResult.Success &&
+        whereFromValidation is ValidationUtils.ValidationResult.Success &&
+        ValidationUtils.isValidRating(rating)
+
+    fun cancelAndCleanup() {
+        val unsavedReplacement = pictureUri.takeIf { it != originalPictureUri }
+        if (unsavedReplacement != null) {
+            scope.launch {
+                ImageHelper.deleteImageFromInternalStorage(context, unsavedReplacement)
+                onNavigateBack()
+            }
+        } else {
+            onNavigateBack()
+        }
+    }
+
+    BackHandler(onBack = ::cancelAndCleanup)
 
     val imagePickerLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.GetContent()
-    ) { uri: Uri? ->
-        uri?.let {
-            // Delete old image if it exists
-            pictureUri?.let { oldUri ->
-                ImageHelper.deleteImageFromInternalStorage(context, oldUri.toString())
+        contract = ActivityResultContracts.PickVisualMedia(),
+    ) { uri ->
+        uri?.let { picked ->
+            scope.launch {
+                val previousUnsaved = pictureUri.takeIf { it != originalPictureUri }
+                val copied = ImageHelper.copyImageToInternalStorage(context, picked)
+                if (copied != null) {
+                    pictureUri = copied.toString()
+                    ImageHelper.deleteImageFromInternalStorage(context, previousUnsaved)
+                }
             }
-            // Copy new image to internal storage
-            val copiedUri = ImageHelper.copyImageToInternalStorage(context, it)
-            pictureUri = copiedUri
         }
     }
 
@@ -80,11 +147,16 @@ fun EditDrinkScreen(
                 TextButton(
                     onClick = {
                         selectedDrink?.let { drink ->
-                            viewModel.deleteDrink(drink)
                             showDeleteDialog = false
-                            onNavigateBack()
+                            val unsavedReplacement = pictureUri.takeIf { it != originalPictureUri }
+                            scope.launch {
+                                ImageHelper.deleteImageFromInternalStorage(context, unsavedReplacement)
+                                viewModel.deleteDrink(drink) {
+                                    onNavigateBack()
+                                }
+                            }
                         }
-                    }
+                    },
                 ) {
                     Text("Delete", color = MaterialTheme.colorScheme.error)
                 }
@@ -93,7 +165,7 @@ fun EditDrinkScreen(
                 TextButton(onClick = { showDeleteDialog = false }) {
                     Text("Cancel")
                 }
-            }
+            },
         )
     }
 
@@ -102,16 +174,16 @@ fun EditDrinkScreen(
             TopAppBar(
                 title = { Text("Edit Drink") },
                 navigationIcon = {
-                    IconButton(onClick = onNavigateBack) {
+                    IconButton(onClick = ::cancelAndCleanup) {
                         Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back")
                     }
                 },
                 colors = TopAppBarDefaults.topAppBarColors(
                     containerColor = MaterialTheme.colorScheme.primaryContainer,
-                    titleContentColor = MaterialTheme.colorScheme.onPrimaryContainer
-                )
+                    titleContentColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                ),
             )
-        }
+        },
     ) { paddingValues ->
         Column(
             modifier = Modifier
@@ -119,21 +191,27 @@ fun EditDrinkScreen(
                 .padding(paddingValues)
                 .padding(16.dp)
                 .verticalScroll(rememberScrollState()),
-            verticalArrangement = Arrangement.spacedBy(16.dp)
+            verticalArrangement = Arrangement.spacedBy(16.dp),
         ) {
             OutlinedTextField(
                 value = title,
                 onValueChange = { title = it },
                 label = { Text("Name *") },
                 placeholder = { Text("e.g., Merlot 2020, Heineken, Mojito") },
+                isError = title.isNotEmpty() && titleValidation is ValidationUtils.ValidationResult.Error,
+                supportingText = if (title.isNotEmpty() && titleValidation is ValidationUtils.ValidationResult.Error) {
+                    { Text(titleValidation.message) }
+                } else {
+                    null
+                },
                 modifier = Modifier.fillMaxWidth(),
-                singleLine = true
+                singleLine = true,
             )
 
             ExposedDropdownMenuBox(
                 expanded = expanded,
                 onExpandedChange = { expanded = it },
-                modifier = Modifier.fillMaxWidth()
+                modifier = Modifier.fillMaxWidth(),
             ) {
                 OutlinedTextField(
                     value = drinkType,
@@ -143,20 +221,20 @@ fun EditDrinkScreen(
                     trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = expanded) },
                     colors = ExposedDropdownMenuDefaults.outlinedTextFieldColors(),
                     modifier = Modifier
-                        .menuAnchor(MenuAnchorType.PrimaryNotEditable)
-                        .fillMaxWidth()
+                        .menuAnchor(ExposedDropdownMenuAnchorType.PrimaryNotEditable)
+                        .fillMaxWidth(),
                 )
                 ExposedDropdownMenu(
                     expanded = expanded,
-                    onDismissRequest = { expanded = false }
+                    onDismissRequest = { expanded = false },
                 ) {
-                    drinkTypes.forEach { type ->
+                    EditDrinkTypes.forEach { type ->
                         DropdownMenuItem(
                             text = { Text(type) },
                             onClick = {
                                 drinkType = type
                                 expanded = false
-                            }
+                            },
                         )
                     }
                 }
@@ -167,9 +245,15 @@ fun EditDrinkScreen(
                 onValueChange = { comment = it },
                 label = { Text("Comment") },
                 placeholder = { Text("Optional notes about this drink") },
+                isError = commentValidation is ValidationUtils.ValidationResult.Error,
+                supportingText = if (commentValidation is ValidationUtils.ValidationResult.Error) {
+                    { Text(commentValidation.message) }
+                } else {
+                    null
+                },
                 modifier = Modifier.fillMaxWidth(),
                 minLines = 3,
-                maxLines = 5
+                maxLines = 5,
             )
 
             OutlinedTextField(
@@ -178,7 +262,7 @@ fun EditDrinkScreen(
                 label = { Text("Country") },
                 placeholder = { Text("e.g., France, Germany, Mexico") },
                 modifier = Modifier.fillMaxWidth(),
-                singleLine = true
+                singleLine = true,
             )
 
             OutlinedTextField(
@@ -186,30 +270,37 @@ fun EditDrinkScreen(
                 onValueChange = { whereFrom = it },
                 label = { Text("Where From *") },
                 placeholder = { Text("e.g., Local store, Bar, Brewery") },
+                isError = whereFrom.isNotEmpty() && whereFromValidation is ValidationUtils.ValidationResult.Error,
+                supportingText = if (whereFrom.isNotEmpty() && whereFromValidation is ValidationUtils.ValidationResult.Error) {
+                    { Text(whereFromValidation.message) }
+                } else {
+                    null
+                },
                 modifier = Modifier.fillMaxWidth(),
-                singleLine = true
+                singleLine = true,
             )
 
             Text(
                 text = "Rating: ${rating.toInt()}/10",
-                style = MaterialTheme.typography.bodyLarge
+                style = MaterialTheme.typography.bodyLarge,
             )
 
-            Slider(
-                value = rating,
-                onValueChange = { rating = it },
-                valueRange = 1f..10f,
-                steps = 8,
-                modifier = Modifier.fillMaxWidth()
+            RatingSlider(
+                rating = rating,
+                onRatingChange = { rating = it },
             )
 
             Button(
-                onClick = { imagePickerLauncher.launch("image/*") },
-                modifier = Modifier.fillMaxWidth()
+                onClick = {
+                    imagePickerLauncher.launch(
+                        PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly),
+                    )
+                },
+                modifier = Modifier.fillMaxWidth(),
             ) {
-                Icon(Icons.Default.AddAPhoto, "Add Photo")
+                Icon(Icons.Default.AddAPhoto, "Change Photo")
                 Spacer(modifier = Modifier.width(8.dp))
-                Text("Change Photo")
+                Text(if (pictureUri == null) "Add Photo (Optional)" else "Change Photo")
             }
 
             pictureUri?.let { uri ->
@@ -218,31 +309,34 @@ fun EditDrinkScreen(
                     contentDescription = "Drink Photo",
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(200.dp)
+                        .height(200.dp),
                 )
             }
 
             Button(
                 onClick = {
-                    if (title.isNotBlank() && whereFrom.isNotBlank()) {
-                        selectedDrink?.let { Drink ->
-                            val updatedDrink = Drink.copy(
-                                title = title,
+                    if (isFormValid) {
+                        selectedDrink?.let { drink ->
+                            val updatedDrink = drink.copy(
+                                title = title.trim(),
                                 drinkType = drinkType,
-                                pictureUri = pictureUri?.toString(),
-                                comment = comment,
-                                country = country,
-                                whereFrom = whereFrom,
-                                rating = rating
+                                pictureUri = pictureUri,
+                                comment = comment.trim(),
+                                country = country.trim(),
+                                whereFrom = whereFrom.trim(),
+                                rating = rating,
                             )
-                            viewModel.updateDrink(updatedDrink) {
-                                onNavigateBack()
-                            }
+                            val removedOriginal = originalPictureUri.takeIf { it != pictureUri }
+                            viewModel.updateDrink(
+                                drink = updatedDrink,
+                                removedImageUri = removedOriginal,
+                                onSuccess = onNavigateBack,
+                            )
                         }
                     }
                 },
-                enabled = title.isNotBlank() && whereFrom.isNotBlank(),
-                modifier = Modifier.fillMaxWidth()
+                enabled = isFormValid && selectedDrink != null,
+                modifier = Modifier.fillMaxWidth(),
             ) {
                 Text("Save Changes")
             }
@@ -251,8 +345,8 @@ fun EditDrinkScreen(
                 onClick = { showDeleteDialog = true },
                 modifier = Modifier.fillMaxWidth(),
                 colors = ButtonDefaults.outlinedButtonColors(
-                    contentColor = MaterialTheme.colorScheme.error
-                )
+                    contentColor = MaterialTheme.colorScheme.error,
+                ),
             ) {
                 Icon(Icons.Default.Delete, contentDescription = "Delete")
                 Spacer(modifier = Modifier.width(8.dp))
