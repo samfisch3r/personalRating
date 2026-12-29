@@ -4,6 +4,7 @@ import android.content.Context
 import android.net.Uri
 import android.util.Log
 import androidx.core.content.edit
+import androidx.core.net.toUri
 import androidx.room.withTransaction
 import com.personalrating.android.data.database.AppDatabase
 import com.personalrating.android.data.entity.Dish
@@ -14,26 +15,39 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
+import java.io.BufferedInputStream
+import java.io.BufferedOutputStream
 import java.io.File
+import java.io.FileInputStream
+import java.io.FileOutputStream
+import java.nio.charset.StandardCharsets
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+import java.util.UUID
+import java.util.zip.ZipEntry
+import java.util.zip.ZipInputStream
+import java.util.zip.ZipOutputStream
 
 /**
- * Manages storage inspection and JSON export/import backups via Storage Access Framework.
- * Android Auto Backup handles automatic cloud backups via data_extraction_rules.xml.
+ * Manages storage inspection and full ZIP backup/restore (JSON data + images)
+ * via Storage Access Framework. Android Auto Backup handles automatic cloud backups
+ * of the database and preferences via data_extraction_rules.xml.
  */
 object BackupManager {
     private const val TAG = "BackupManager"
     private const val BACKUP_PREFS = "backup_prefs"
     private const val LAST_EXPORT_KEY = "last_export_time"
-    private const val BACKUP_SCHEMA_VERSION = 1
+    private const val BACKUP_SCHEMA_VERSION = 2
+    internal const val MANIFEST_ENTRY_NAME = "backup.json"
+    internal const val IMAGES_ENTRY_PREFIX = "images/"
 
     data class BackupSummary(
         val restaurantCount: Int,
         val ratingCount: Int,
         val dishCount: Int,
         val drinkCount: Int,
+        val imageCount: Int,
     )
 
     data class StorageInfo(
@@ -45,6 +59,19 @@ object BackupManager {
         /** Size of data included in Android Auto Backup (database + shared preferences). */
         val autoBackupSize: Long
             get() = databaseSize + preferencesSize
+    }
+
+    /**
+     * Validates a ZIP entry path under [IMAGES_ENTRY_PREFIX] and returns a safe flat filename,
+     * or null if the entry is not a valid image entry or attempts path traversal (Zip Slip).
+     */
+    internal fun resolveSafeImageFileName(entryName: String): String? {
+        if (!entryName.startsWith(IMAGES_ENTRY_PREFIX)) return null
+        val relative = entryName.removePrefix(IMAGES_ENTRY_PREFIX)
+        if (relative.isBlank() || relative.contains('/') || relative.contains('\\') || relative == "." || relative == "..") {
+            return null
+        }
+        return relative
     }
 
     /**
@@ -94,9 +121,10 @@ object BackupManager {
     }
 
     /**
-     * Exports all restaurants, visit ratings, dishes, and drinks to a JSON file at [destinationUri].
+     * Exports all restaurants, visit ratings, dishes, drinks, and referenced photos
+     * to a ZIP archive at [destinationUri].
      */
-    suspend fun exportToJson(context: Context, destinationUri: Uri): Result<BackupSummary> =
+    suspend fun exportToZip(context: Context, destinationUri: Uri): Result<BackupSummary> =
         withContext(Dispatchers.IO) {
             runCatching {
                 val db = AppDatabase.getDatabase(context)
@@ -104,32 +132,70 @@ object BackupManager {
                 val dishes = db.dishDao().getAllDishesOnce()
                 val drinks = db.drinkDao().getAllDrinksOnce()
 
+                val imagesDirCanonical = File(context.filesDir, ImageHelper.IMAGES_DIR_NAME).canonicalPath
+                // Maps original URI string -> relative ZIP entry path (e.g., "images/IMG_xxx.jpg")
+                val uriToArchivePath = linkedMapOf<String, String>()
+                // Maps relative ZIP entry path -> source File on disk
+                val archivePathToFile = linkedMapOf<String, File>()
+
+                fun registerImage(rawUri: String?): String? {
+                    if (rawUri.isNullOrBlank()) return null
+                    uriToArchivePath[rawUri]?.let { return it }
+
+                    val file = runCatching {
+                        rawUri.toUri().path?.let { File(it) }
+                    }.getOrNull()
+
+                    if (file == null || !file.exists() || !file.isFile) {
+                        return null
+                    }
+                    // Only export images stored inside the app's images directory
+                    if (!file.canonicalPath.startsWith(imagesDirCanonical)) {
+                        return null
+                    }
+
+                    var candidateName = file.name
+                    var entryPath = "$IMAGES_ENTRY_PREFIX$candidateName"
+                    var suffix = 1
+                    while (archivePathToFile.containsKey(entryPath) && archivePathToFile[entryPath]?.canonicalPath != file.canonicalPath) {
+                        val base = file.nameWithoutExtension
+                        val ext = file.extension.takeIf { it.isNotEmpty() }?.let { ".$it" }.orEmpty()
+                        candidateName = "${base}_$suffix$ext"
+                        entryPath = "$IMAGES_ENTRY_PREFIX$candidateName"
+                        suffix++
+                    }
+
+                    uriToArchivePath[rawUri] = entryPath
+                    archivePathToFile[entryPath] = file
+                    return entryPath
+                }
+
                 var ratingCount = 0
                 val restaurantsJson = JSONArray().apply {
-                    restaurantsWithRatings.forEach { item ->
-                        val r = item.restaurant
+                    restaurantsWithRatings.forEach { (restaurant, ratings) ->
                         val ratingsArray = JSONArray().apply {
-                            item.ratings.forEach { rating ->
+                            ratings.forEach { rating ->
                                 ratingCount++
+                                val archiveImage = registerImage(rating.pictureUri)
                                 put(
                                     JSONObject().apply {
                                         put("id", rating.id)
                                         put("comment", rating.comment)
                                         put("rating", rating.rating.toDouble())
                                         put("date", rating.date)
-                                        rating.pictureUri?.let { put("pictureUri", it) }
+                                        archiveImage?.let { put("pictureUri", it) }
                                     },
                                 )
                             }
                         }
                         put(
                             JSONObject().apply {
-                                put("id", r.id)
-                                put("title", r.title)
-                                put("location", r.location)
-                                if (r.latitude != null) put("latitude", r.latitude)
-                                if (r.longitude != null) put("longitude", r.longitude)
-                                put("createdAt", r.createdAt)
+                                put("id", restaurant.id)
+                                put("title", restaurant.title)
+                                put("location", restaurant.location)
+                                if (restaurant.latitude != null) put("latitude", restaurant.latitude)
+                                if (restaurant.longitude != null) put("longitude", restaurant.longitude)
+                                put("createdAt", restaurant.createdAt)
                                 put("ratings", ratingsArray)
                             },
                         )
@@ -138,11 +204,14 @@ object BackupManager {
 
                 val dishesJson = JSONArray().apply {
                     dishes.forEach { dish ->
+                        val archiveImages = ImageHelper.parseImageUris(dish.pictureUris)
+                            .mapNotNull { registerImage(it) }
+                            .joinToString(",")
                         put(
                             JSONObject().apply {
                                 put("id", dish.id)
                                 put("title", dish.title)
-                                put("pictureUris", dish.pictureUris)
+                                put("pictureUris", archiveImages)
                                 put("comment", dish.comment)
                                 put("rating", dish.rating.toDouble())
                                 put("date", dish.date)
@@ -153,12 +222,13 @@ object BackupManager {
 
                 val drinksJson = JSONArray().apply {
                     drinks.forEach { drink ->
+                        val archiveImage = registerImage(drink.pictureUri)
                         put(
                             JSONObject().apply {
                                 put("id", drink.id)
                                 put("title", drink.title)
                                 put("drinkType", drink.drinkType)
-                                if (drink.pictureUri != null) put("pictureUri", drink.pictureUri)
+                                archiveImage?.let { put("pictureUri", it) }
                                 put("comment", drink.comment)
                                 put("country", drink.country)
                                 put("whereFrom", drink.whereFrom)
@@ -179,8 +249,21 @@ object BackupManager {
 
                 val outputStream = context.contentResolver.openOutputStream(destinationUri)
                     ?: error("Could not open destination file for writing")
-                outputStream.bufferedWriter().use { writer ->
-                    writer.write(root.toString(2))
+
+                ZipOutputStream(BufferedOutputStream(outputStream)).use { zipOut ->
+                    // 1. Write backup.json
+                    zipOut.putNextEntry(ZipEntry(MANIFEST_ENTRY_NAME))
+                    zipOut.write(root.toString(2).toByteArray(StandardCharsets.UTF_8))
+                    zipOut.closeEntry()
+
+                    // 2. Stream each referenced image into images/<filename>
+                    archivePathToFile.forEach { (entryPath, file) ->
+                        zipOut.putNextEntry(ZipEntry(entryPath))
+                        FileInputStream(file).use { input ->
+                            input.copyTo(zipOut)
+                        }
+                        zipOut.closeEntry()
+                    }
                 }
 
                 context.getSharedPreferences(BACKUP_PREFS, Context.MODE_PRIVATE).edit {
@@ -192,25 +275,76 @@ object BackupManager {
                     ratingCount = ratingCount,
                     dishCount = dishes.size,
                     drinkCount = drinks.size,
+                    imageCount = archivePathToFile.size,
                 )
             }
         }
 
     /**
-     * Imports restaurants, visit ratings, dishes, and drinks from a JSON backup at [sourceUri],
-     * replacing existing database entries inside a single transaction.
+     * Imports restaurants, visit ratings, dishes, drinks, and photos from a ZIP backup
+     * at [sourceUri], replacing existing database entries and images atomically.
      */
-    suspend fun importFromJson(context: Context, sourceUri: Uri): Result<BackupSummary> =
+    suspend fun importFromZip(context: Context, sourceUri: Uri): Result<BackupSummary> =
         withContext(Dispatchers.IO) {
+            val stagingImagesDir = File(context.filesDir, "images_staging_${UUID.randomUUID()}")
             runCatching {
                 val inputStream = context.contentResolver.openInputStream(sourceUri)
                     ?: error("Could not open selected backup file")
-                val jsonText = inputStream.bufferedReader().use { it.readText() }
+
+                if (!stagingImagesDir.mkdirs()) {
+                    error("Could not create staging directory for restore")
+                }
+                val stagingCanonicalPrefix = stagingImagesDir.canonicalPath + File.separator
+
+                var manifestJsonText: String? = null
+                val extractedImageNames = mutableSetOf<String>()
+
+                ZipInputStream(BufferedInputStream(inputStream)).use { zipIn ->
+                    var entry = zipIn.nextEntry
+                    while (entry != null) {
+                        if (!entry.isDirectory) {
+                            when {
+                                entry.name == MANIFEST_ENTRY_NAME -> {
+                                    manifestJsonText = zipIn.readBytes().toString(StandardCharsets.UTF_8)
+                                }
+                                entry.name.startsWith(IMAGES_ENTRY_PREFIX) -> {
+                                    val safeFileName = resolveSafeImageFileName(entry.name)
+                                    if (safeFileName != null) {
+                                        val destFile = File(stagingImagesDir, safeFileName)
+                                        if (destFile.canonicalPath.startsWith(stagingCanonicalPrefix)) {
+                                            FileOutputStream(destFile).use { output ->
+                                                zipIn.copyTo(output)
+                                            }
+                                            extractedImageNames.add(safeFileName)
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                        zipIn.closeEntry()
+                        entry = zipIn.nextEntry
+                    }
+                }
+
+                val jsonText = manifestJsonText
+                    ?: error("Backup archive does not contain $MANIFEST_ENTRY_NAME")
                 val root = JSONObject(jsonText)
 
                 val schemaVersion = root.optInt("schemaVersion", -1)
-                require(schemaVersion == BACKUP_SCHEMA_VERSION) {
-                    "Unsupported backup file format"
+                require(schemaVersion == 1 || schemaVersion == BACKUP_SCHEMA_VERSION) {
+                    "Unsupported backup format version: $schemaVersion"
+                }
+
+                val liveImagesDir = File(context.filesDir, ImageHelper.IMAGES_DIR_NAME)
+
+                fun resolveRestoredImageUri(rawRef: String?): String? {
+                    if (rawRef.isNullOrBlank()) return null
+                    val safeName = resolveSafeImageFileName(rawRef)
+                    if (safeName != null && safeName in extractedImageNames) {
+                        return Uri.fromFile(File(liveImagesDir, safeName)).toString()
+                    }
+                    // Fallback for legacy schemaVersion 1 backups with raw URIs
+                    return rawRef.takeIf { schemaVersion == 1 }
                 }
 
                 val restaurants = mutableListOf<Restaurant>()
@@ -236,7 +370,9 @@ object BackupManager {
                             RestaurantRating(
                                 id = rObj.optLong("id", 0L),
                                 restaurantId = restaurantId,
-                                pictureUri = rObj.optString("pictureUri").takeIf { it.isNotBlank() },
+                                pictureUri = resolveRestoredImageUri(
+                                    rObj.optString("pictureUri").takeIf { it.isNotBlank() },
+                                ),
                                 comment = rObj.optString("comment", ""),
                                 rating = rObj.getDouble("rating").toFloat(),
                                 date = rObj.optLong("date", System.currentTimeMillis()),
@@ -249,11 +385,14 @@ object BackupManager {
                 val dishesArray = root.optJSONArray("dishes") ?: JSONArray()
                 for (i in 0 until dishesArray.length()) {
                     val obj = dishesArray.getJSONObject(i)
+                    val restoredUris = ImageHelper.parseImageUris(obj.optString("pictureUris", ""))
+                        .mapNotNull { resolveRestoredImageUri(it) }
+                        .joinToString(",")
                     dishes.add(
                         Dish(
                             id = obj.optLong("id", 0L),
                             title = obj.getString("title"),
-                            pictureUris = obj.optString("pictureUris", ""),
+                            pictureUris = restoredUris,
                             comment = obj.optString("comment", ""),
                             rating = obj.getDouble("rating").toFloat(),
                             date = obj.optLong("date", System.currentTimeMillis()),
@@ -270,7 +409,9 @@ object BackupManager {
                             id = obj.optLong("id", 0L),
                             title = obj.getString("title"),
                             drinkType = obj.optString("drinkType", "Beer"),
-                            pictureUri = obj.optString("pictureUri").takeIf { it.isNotBlank() },
+                            pictureUri = resolveRestoredImageUri(
+                                obj.optString("pictureUri").takeIf { it.isNotBlank() },
+                            ),
                             comment = obj.optString("comment", ""),
                             country = obj.optString("country", ""),
                             whereFrom = obj.optString("whereFrom", ""),
@@ -280,6 +421,7 @@ object BackupManager {
                     )
                 }
 
+                // Commit DB changes first; only swap live images directory once DB succeeds.
                 val db = AppDatabase.getDatabase(context)
                 db.withTransaction {
                     db.restaurantDao().deleteAllRestaurants()
@@ -292,14 +434,41 @@ object BackupManager {
                     db.drinkDao().insertDrinks(drinks)
                 }
 
+                replaceLiveImagesDir(liveImagesDir, stagingImagesDir)
+
                 BackupSummary(
                     restaurantCount = restaurants.size,
                     ratingCount = ratings.size,
                     dishCount = dishes.size,
                     drinkCount = drinks.size,
+                    imageCount = extractedImageNames.size,
                 )
+            }.also {
+                if (stagingImagesDir.exists()) {
+                    stagingImagesDir.deleteRecursively()
+                }
             }
         }
+
+    private fun replaceLiveImagesDir(liveImagesDir: File, stagingImagesDir: File) {
+        val oldBackupDir = File(liveImagesDir.parentFile, "images_old_${UUID.randomUUID()}")
+        val hadOldDir = liveImagesDir.exists() && liveImagesDir.renameTo(oldBackupDir)
+        if (!hadOldDir && liveImagesDir.exists()) {
+            liveImagesDir.deleteRecursively()
+        }
+
+        if (!stagingImagesDir.renameTo(liveImagesDir)) {
+            liveImagesDir.mkdirs()
+            stagingImagesDir.listFiles()?.forEach { file ->
+                file.copyTo(File(liveImagesDir, file.name), overwrite = true)
+            }
+            stagingImagesDir.deleteRecursively()
+        }
+
+        if (oldBackupDir.exists()) {
+            oldBackupDir.deleteRecursively()
+        }
+    }
 
     fun formatBytes(bytes: Long): String {
         return when {

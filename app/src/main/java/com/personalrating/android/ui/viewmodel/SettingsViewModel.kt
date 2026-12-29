@@ -11,7 +11,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 
 /**
- * ViewModel for managing storage stats and local JSON backup export/import.
+ * ViewModel for managing storage stats and full ZIP backup export/import (data + photos).
  */
 class SettingsViewModel(application: Application) : AndroidViewModel(application) {
 
@@ -44,11 +44,11 @@ class SettingsViewModel(application: Application) : AndroidViewModel(application
             _isBusy.value = true
             _statusMessage.value = null
             try {
-                val result = BackupManager.exportToJson(getApplication(), destinationUri)
-                result.onSuccess { summary ->
+                val result = BackupManager.exportToZip(getApplication(), destinationUri)
+                result.onSuccess { (restaurantCount, ratingCount, dishCount, drinkCount, imageCount) ->
                     _statusMessage.value =
-                        "Exported ${summary.restaurantCount} restaurants (${summary.ratingCount} visits), " +
-                            "${summary.dishCount} dishes, and ${summary.drinkCount} drinks."
+                        "Exported $restaurantCount restaurants ($ratingCount visits), " +
+                            "$dishCount dishes, $drinkCount drinks, and $imageCount photos."
                     refreshStorageInfo()
                 }.onFailure { error ->
                     _statusMessage.value = "Export failed: ${error.localizedMessage ?: "Unknown error"}"
@@ -64,14 +64,14 @@ class SettingsViewModel(application: Application) : AndroidViewModel(application
             _isBusy.value = true
             _statusMessage.value = null
             try {
-                val result = BackupManager.importFromJson(getApplication(), sourceUri)
-                result.onSuccess { summary ->
+                val result = BackupManager.importFromZip(getApplication(), sourceUri)
+                result.onSuccess { (restaurantCount, ratingCount, dishCount, drinkCount, imageCount) ->
                     _statusMessage.value =
-                        "Imported ${summary.restaurantCount} restaurants (${summary.ratingCount} visits), " +
-                            "${summary.dishCount} dishes, and ${summary.drinkCount} drinks."
+                        "Imported $restaurantCount restaurants ($ratingCount visits), " +
+                            "$dishCount dishes, $drinkCount drinks, and $imageCount photos."
                     refreshStorageInfo()
                 }.onFailure { error ->
-                    _statusMessage.value = "Import failed: ${error.localizedMessage ?: "Invalid backup file"}"
+                    _statusMessage.value = "Import failed: ${error.localizedMessage ?: "Invalid backup archive"}"
                 }
             } finally {
                 _isBusy.value = false

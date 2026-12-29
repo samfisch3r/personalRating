@@ -66,7 +66,7 @@ fun SettingsScreen(
     var pendingImportUri by remember { mutableStateOf<Uri?>(null) }
 
     val exportLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.CreateDocument("application/json"),
+        contract = ActivityResultContracts.CreateDocument("application/zip"),
     ) { uri ->
         uri?.let(viewModel::exportBackup)
     }
@@ -83,7 +83,7 @@ fun SettingsScreen(
             title = { Text("Import Backup") },
             text = {
                 Text(
-                    "Importing a backup will replace your current restaurants, dishes, and drinks. " +
+                    "Importing a backup will replace your current restaurants, dishes, drinks, and photos. " +
                         "Continue?",
                 )
             },
@@ -149,13 +149,13 @@ fun SettingsScreen(
                     verticalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
                     Text(
-                        text = "Local JSON Export & Import",
+                        text = "Full Archive Export & Import (ZIP)",
                         style = MaterialTheme.typography.bodyMedium,
                         fontWeight = FontWeight.SemiBold,
                     )
                     Text(
-                        text = "Export all your ratings to a JSON file to save or transfer between devices, " +
-                            "or import a previously exported backup. Photos remain stored locally on the device.",
+                        text = "Export all your ratings and photos into a single ZIP archive to back up " +
+                            "or transfer between devices, or restore from a previously exported archive.",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
@@ -182,7 +182,7 @@ fun SettingsScreen(
                     Button(
                         onClick = {
                             val stamp = SimpleDateFormat("yyyyMMdd_HHmm", Locale.US).format(Date())
-                            exportLauncher.launch("personal_rating_backup_$stamp.json")
+                            exportLauncher.launch("personal_rating_backup_$stamp.zip")
                         },
                         modifier = Modifier
                             .fillMaxWidth()
@@ -195,11 +195,19 @@ fun SettingsScreen(
                             modifier = Modifier.size(20.dp),
                         )
                         Spacer(modifier = Modifier.width(8.dp))
-                        Text(if (isBusy) "Working..." else "Export Backup (JSON)")
+                        Text(if (isBusy) "Working..." else "Export Backup (ZIP)")
                     }
 
                     OutlinedButton(
-                        onClick = { importLauncher.launch(arrayOf("application/json", "text/plain")) },
+                        onClick = {
+                            importLauncher.launch(
+                                arrayOf(
+                                    "application/zip",
+                                    "application/x-zip-compressed",
+                                    "application/octet-stream",
+                                ),
+                            )
+                        },
                         modifier = Modifier
                             .fillMaxWidth()
                             .height(48.dp),
@@ -211,7 +219,7 @@ fun SettingsScreen(
                             modifier = Modifier.size(20.dp),
                         )
                         Spacer(modifier = Modifier.width(8.dp))
-                        Text("Import Backup (JSON)")
+                        Text("Import Backup (ZIP)")
                     }
 
                     statusMessage?.let { message ->
@@ -249,7 +257,7 @@ fun SettingsScreen(
                     Text(
                         text = "Android automatically backs up your database and preferences when " +
                             "device backup is enabled in system settings (up to 25 MB). Photos are " +
-                            "excluded from cloud backup to save quota.",
+                            "excluded from cloud backup to save quota — use ZIP export above for full backups with photos.",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )

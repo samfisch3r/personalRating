@@ -1,6 +1,7 @@
 package com.personalrating.android.util
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Test
 
 class BackupManagerTest {
@@ -23,5 +24,23 @@ class BackupManagerTest {
             preferencesSize = 512L,
         )
         assertEquals(4608L, info.autoBackupSize)
+    }
+
+    @Test
+    fun resolveSafeImageFileName_acceptsValidFlatImageEntries() {
+        assertEquals("IMG_123.jpg", BackupManager.resolveSafeImageFileName("images/IMG_123.jpg"))
+        assertEquals("photo.png", BackupManager.resolveSafeImageFileName("images/photo.png"))
+    }
+
+    @Test
+    fun resolveSafeImageFileName_rejectsTraversalAndInvalidPaths() {
+        assertNull(BackupManager.resolveSafeImageFileName("backup.json"))
+        assertNull(BackupManager.resolveSafeImageFileName("images/"))
+        assertNull(BackupManager.resolveSafeImageFileName("images/.."))
+        assertNull(BackupManager.resolveSafeImageFileName("images/."))
+        assertNull(BackupManager.resolveSafeImageFileName("images/../evil.jpg"))
+        assertNull(BackupManager.resolveSafeImageFileName("images/sub/nested.jpg"))
+        assertNull(BackupManager.resolveSafeImageFileName("images/..\\evil.jpg"))
+        assertNull(BackupManager.resolveSafeImageFileName("../images/IMG_1.jpg"))
     }
 }
